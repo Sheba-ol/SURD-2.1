@@ -6,7 +6,7 @@
 <title>SURD</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onerror="this.onerror=null;this.src='https://unpkg.com/@supabase/supabase-js@2'"></script>
 <style>
   :root{
     --bg:#0B0D0E; --panel:#151819; --panel-2:#1B1F20; --border:#2A2E30;
@@ -676,7 +676,20 @@
 
   const SUPABASE_URL = 'https://ellmwywjteglahnnvhmt.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVsbG13eXdqdGVnbGFobm52aG10Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM5NzQxNjMsImV4cCI6MjA5OTU1MDE2M30.s8cm-tE40jB3xviyoWIXcO15VWZcGlt9DM-n68_dUp4';
-  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  if(!window.supabase || typeof window.supabase.createClient !== 'function'){
+    document.querySelectorAll('.auth-submit').forEach(btn=>{ btn.disabled=true; });
+    const splash = document.getElementById('splashScreen');
+    if(splash) splash.classList.add('fade-out');
+    document.getElementById('authScreen').style.display='flex';
+    setTimeout(()=>{
+      const target = document.getElementById('loginMsg');
+      if(target) target.innerHTML='<div class="auth-error">Sign-in is temporarily unavailable. Please refresh and try again.</div>';
+    },0);
+    return;
+  }
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true }
+  });
 
   let ME = null;
   let MY_PROFILE = null;
@@ -765,13 +778,21 @@
     btn.innerHTML = loading ? `<span class="spinner"></span>Working…` : label;
   }
 
+  document.getElementById('signupPassword').addEventListener('keydown', (event)=>{
+    if(event.key === 'Enter'){
+      event.preventDefault();
+      document.getElementById('signupBtn').click();
+    }
+  });
+
   document.getElementById('signupBtn').addEventListener('click', async ()=>{
     const name = document.getElementById('signupName').value.trim();
     let handle = document.getElementById('signupHandle').value.trim();
-    const email = document.getElementById('signupEmail').value.trim();
+    const email = document.getElementById('signupEmail').value.trim().toLowerCase();
     const password = document.getElementById('signupPassword').value;
     setMsg('signupMsg','');
     if(!name || !email || !password){ setMsg('signupMsg','Please fill in all fields.','error'); return; }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ setMsg('signupMsg','Enter a valid email address.','error'); return; }
     if(password.length < 6){ setMsg('signupMsg','Password must be at least 6 characters.','error'); return; }
     if(!handle) handle = '@'+email.split('@')[0];
     if(!handle.startsWith('@')) handle = '@'+handle;
@@ -799,23 +820,36 @@
     }
   });
 
+  document.getElementById('loginPassword').addEventListener('keydown', (event)=>{
+    if(event.key === 'Enter'){
+      event.preventDefault();
+      document.getElementById('loginBtn').click();
+    }
+  });
+
   document.getElementById('loginBtn').addEventListener('click', async ()=>{
-    const email = document.getElementById('loginEmail').value.trim();
+    const email = document.getElementById('loginEmail').value.trim().toLowerCase();
     const password = document.getElementById('loginPassword').value;
     setMsg('loginMsg','');
     if(!email || !password){ setMsg('loginMsg','Enter your email and password.','error'); return; }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ setMsg('loginMsg','Enter a valid email address.','error'); return; }
     const btn = document.getElementById('loginBtn');
     setLoading(btn, true);
     try{
-      const {error} = await sb.auth.signInWithPassword({email, password});
+      const {data, error} = await sb.auth.signInWithPassword({email, password});
       setLoading(btn, false, 'Log in');
       if(error){
         if(/email not confirmed/i.test(error.message||'')){
           setMsg('loginMsg','Your email address hasn\'t been confirmed yet. Please check your inbox for the confirmation link.','error');
+        } else if(/invalid login credentials/i.test(error.message||'')){
+          setMsg('loginMsg','Email or password is incorrect.','error');
         } else {
           setMsg('loginMsg', error.message || 'Could not log in.', 'error');
         }
         return;
+      }
+      if(data && data.user){
+        await bootApp(data.user);
       }
     } catch(err){
       setLoading(btn, false, 'Log in');
@@ -824,15 +858,21 @@
   });
 
   document.getElementById('forgotBtn').addEventListener('click', async ()=>{
-    const email = document.getElementById('forgotEmail').value.trim();
+    const email = document.getElementById('forgotEmail').value.trim().toLowerCase();
     setMsg('forgotMsg','');
     if(!email){ setMsg('forgotMsg','Enter your email address.','error'); return; }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ setMsg('forgotMsg','Enter a valid email address.','error'); return; }
     const btn = document.getElementById('forgotBtn');
     setLoading(btn, true);
-    const {error} = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
-    setLoading(btn, false, 'Send reset link');
-    if(error){ setMsg('forgotMsg', error.message, 'error'); return; }
-    setMsg('forgotMsg','Check your email for a reset link.','success');
+    try{
+      const {error} = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+      setLoading(btn, false, 'Send reset link');
+      if(error){ setMsg('forgotMsg', error.message, 'error'); return; }
+      setMsg('forgotMsg','Check your email for a reset link.','success');
+    }catch(err){
+      setLoading(btn, false, 'Send reset link');
+      setMsg('forgotMsg', (err && err.message) ? err.message : 'Network error. Please try again.','error');
+    }
   });
 
   document.getElementById('resetBtn').addEventListener('click', async ()=>{
@@ -841,11 +881,16 @@
     if(password.length < 6){ setMsg('resetMsg','Password must be at least 6 characters.','error'); return; }
     const btn = document.getElementById('resetBtn');
     setLoading(btn, true);
-    const {error} = await sb.auth.updateUser({password});
-    setLoading(btn, false, 'Update password');
-    if(error){ setMsg('resetMsg', error.message, 'error'); return; }
-    setMsg('resetMsg','Password updated! Redirecting…','success');
-    setTimeout(()=>{ window.location.href = window.location.origin + window.location.pathname; }, 1500);
+    try{
+      const {error} = await sb.auth.updateUser({password});
+      setLoading(btn, false, 'Update password');
+      if(error){ setMsg('resetMsg', error.message, 'error'); return; }
+      setMsg('resetMsg','Password updated! Redirecting…','success');
+      setTimeout(()=>{ window.location.href = window.location.origin + window.location.pathname; }, 1500);
+    }catch(err){
+      setLoading(btn, false, 'Update password');
+      setMsg('resetMsg', (err && err.message) ? err.message : 'Network error. Please try again.','error');
+    }
   });
 
   sb.auth.onAuthStateChange((event, session)=>{
@@ -898,6 +943,18 @@
       if(!profile){
         await new Promise(r=>setTimeout(r,700));
         profile = await getProfile(user.id);
+      }
+      if(!profile){
+        const name = user.user_metadata?.name || user.email?.split('@')[0] || 'New User';
+        let handle = user.user_metadata?.handle || '@'+(user.email?.split('@')[0] || 'user');
+        if(!handle.startsWith('@')) handle='@'+handle;
+        handle = handle + '_' + user.id.slice(0,4);
+        const {data: createdProfile, error: profileError} = await sb.from('profiles').upsert({
+          id:user.id,
+          name,
+          handle
+        }).select('*').maybeSingle();
+        if(!profileError && createdProfile) profile=createdProfile;
       }
       MY_PROFILE = profile;
 
